@@ -78,20 +78,22 @@
 
   /* ---------------- HERO: room powers on as you scroll ---------------- */
   const stage = $('#top');
-  /* A lighter scrub than the kit's CCC.scrub, tuned for iPad/iPhone Safari:
-     - frames are decoded off the main thread (createImageBitmap / img.decode)
-     - the canvas is only redrawn when the frame index actually changes
-     - the loop sleeps while the hero is off screen
-     - canvas size follows the sticky pin, so Safari's collapsing toolbar doesn't reallocate it
-     - touch screens render at a capped pixel ratio */
+  /* Hero scrub, built for smoothness on every device (incl. iPad/iPhone Safari):
+     - frames hold ONLY the lighting; the camera push-in is a GPU transform on the canvas,
+       computed from continuous (eased) scroll progress, so motion never steps between frames
+     - neighbouring lighting frames are crossfaded, so the light change is continuous too
+     - the canvas repaints only when the lighting blend changes; idle = transform only
+     - frames are decoded off the main thread; the loop sleeps while the hero is off screen */
   if (stage) {
     const copy = $('#hcopy'), rate = $('#hrate'), hint = $('#hint'), hud = $('#top .hud'), caps = $$('#top .hcap');
     const canvas = $('canvas', stage), ctx = canvas.getContext('2d', { alpha: false });
     const coarse = matchMedia('(pointer: coarse)').matches;
-    const DPR = Math.min(devicePixelRatio || 1, coarse ? 1.5 : 2);
-    const AMP = reduce ? 0 : 2.2;
-    let frames = [], N = 0, iw = 1440, ih = 810, cw = 0, ch = 0, top = 0, span = 1;
-    let cur = 0, drawn = -1, lastP = -1, lastMove = 0, inView = true, running = false, last = 0;
+    const DPR = Math.min(devicePixelRatio || 1, coarse ? 1.75 : 2);
+    let frames = [], N = 0, SPAN = 99, iw = 1920, ih = 1080, cam = null;
+    let cw = 0, ch = 0, top = 0, span = 1, s0 = 1;
+    let sp = 0, lastUI = -1, painted = -1, inView = true, running = false, last = 0, lastT = '';
+    canvas.style.transformOrigin = '50% 50%';
+    canvas.style.willChange = 'transform';
     const onProgress = p => {
       const o = p < 0.08 ? 1 : clamp(1 - (p - 0.08) / 0.1, 0, 1);
       copy.style.opacity = o;
@@ -106,31 +108,44 @@
       const w = canvas.clientWidth, h = canvas.clientHeight;
       top = stage.offsetTop; span = Math.max(1, stage.offsetHeight - h);
       if (w !== cw || h !== ch) {
-        cw = w; ch = h;
-        canvas.width = Math.round(cw * DPR); canvas.height = Math.round(ch * DPR);
-        ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.imageSmoothingQuality = 'high';
-        drawn = -1;
+        cw = w; ch = h; s0 = Math.max(cw / iw, ch / ih);
+        const B = DPR * 1.14;                                     // headroom so the GPU zoom stays sharp
+        canvas.width = Math.round(cw * B); canvas.height = Math.round(ch * B);
+        ctx.setTransform(B, 0, 0, B, 0, 0); ctx.imageSmoothingQuality = 'high';
+        painted = -1; lastT = '';
       }
     };
-    const paint = i => {
-      let f = frames[i];
-      if (!f) { for (let d = 1; d < N && !f; d++) f = frames[i - d] || frames[i + d]; }   // nearest loaded frame
-      if (!f) return false;
-      const s = Math.max(cw / iw, ch / ih), w = iw * s, h = ih * s;
-      ctx.drawImage(f, (cw - w) / 2, (ch - h) / 2, w, h);
-      return frames[i] === f;
+    const nearest = i => { let f = frames[i]; for (let d = 1; !f && d < N; d++) f = frames[i - d] || frames[i + d]; return f; };
+    const paint = q => {                                        // q = lighting position in frames (1/16 steps)
+      const i0 = Math.floor(q), i1 = Math.min(N - 1, i0 + 1), a = q - i0;
+      const f0 = nearest(i0); if (!f0) return false;
+      const w = iw * s0, h = ih * s0, x = (cw - w) / 2, y = (ch - h) / 2;
+      ctx.globalAlpha = 1; ctx.drawImage(f0, x, y, w, h);
+      if (a > 0 && frames[i1]) { ctx.globalAlpha = a; ctx.drawImage(frames[i1], x, y, w, h); ctx.globalAlpha = 1; }
+      return frames[i0] === f0 && (a === 0 || !!frames[i1]);
+    };
+    const camera = (p, t) => {                                  // continuous push-in, applied on the GPU
+      if (!cam) return;
+      const breathe = reduce ? 0 : 0.006 * Math.sin(t / 2300);
+      const z = (cam.z0 + (cam.z1 - cam.z0) * p) * (1 + breathe);
+      let tx = -((cam.x0 + (cam.x1 - cam.x0) * p) - iw / 2) * s0;
+      let ty = -((cam.y0 + (cam.y1 - cam.y0) * p) - ih / 2) * s0;
+      const mx = cw * (z - 1) / (2 * z), my = ch * (z - 1) / (2 * z);   // canvas holds only the viewport
+      tx = clamp(tx, -mx, mx); ty = clamp(ty, -my, my);          // never expose an edge
+      const T = 'scale(' + z.toFixed(5) + ') translate3d(' + tx.toFixed(2) + 'px,' + ty.toFixed(2) + 'px,0)';
+      if (T !== lastT) { canvas.style.transform = T; lastT = T; }
     };
     const tick = t => {
       if (!inView) { running = false; return; }
       const dt = last ? Math.min(64, t - last) : 16.7; last = t;
       const p = clamp((scrollY - top) / span, 0, 1);
-      if (p !== lastP) { lastP = p; lastMove = t; onProgress(p); }
+      sp += (p - sp) * (1 - Math.pow(0.82, dt / 16.7));           // eased progress soaks up uneven scroll steps
+      if (Math.abs(p - sp) < 0.0002) sp = p;
+      if (Math.abs(sp - lastUI) > 0.0004) { lastUI = sp; onProgress(sp); }
+      camera(sp, t);
       if (N) {
-        const target = p * (N - 1);
-        const aim = (t - lastMove > 160 && AMP) ? target + AMP + Math.sin(t / 1500) * AMP : target;
-        cur += (aim - cur) * (1 - Math.pow(0.88, dt / 16.7));
-        const i = clamp(Math.round(cur), 0, N - 1);
-        if (i !== drawn && paint(i)) drawn = i;
+        const q = Math.round(clamp(sp * SPAN, 0, N - 1) * 16) / 16;
+        if (q !== painted && paint(q)) painted = q;
       }
       requestAnimationFrame(tick);
     };
@@ -144,15 +159,17 @@
       .then(b => (window.createImageBitmap ? createImageBitmap(b) : Promise.reject()))
       .catch(() => new Promise((res, rej) => { const im = new Image(); im.onload = () => (im.decode ? im.decode().catch(() => {}) : Promise.resolve()).then(() => res(im)); im.onerror = rej; im.src = src; }));
     fetch('assets/frames/manifest.json').then(r => r.json()).then(m => {
-      N = m.count; iw = m.w || iw; ih = m.h || ih; frames = new Array(N);
-      const order = [0, N - 1, N >> 1, N >> 2, (3 * N) >> 2], seen = new Set(order);
+      iw = m.w || iw; ih = m.h || ih; SPAN = m.span || (m.count - 1); cam = m.cam || null;
+      cw = 0; measure();
+      N = m.count; frames = new Array(N);
+      const order = [0, N - 1, 42, 50], seen = new Set(order);
       for (let i = 0; i < N; i++) if (!seen.has(i)) order.push(i);
       let k = 0;
       const next = () => {                                   // 4 at a time keeps the network and decoder busy without flooding
         if (k >= order.length) return;
         const idx = order[k++];
         decode('assets/frames/' + String(idx + 1).padStart(4, '0') + '.jpg')
-          .then(img => { frames[idx] = img; if (drawn < 0 || Math.abs(idx - cur) < 3) drawn = -1; })
+          .then(img => { frames[idx] = img; painted = -1; })
           .catch(() => {}).then(next);
       };
       for (let j = 0; j < 4; j++) next();
@@ -248,35 +265,56 @@
   const rc = $('#rc'), tr = $('#rct');
   if (rc && tr) {
     [...tr.children].forEach(n => { const c = n.cloneNode(true); c.setAttribute('aria-hidden', 'true'); tr.appendChild(c); });
-    let x = 0, v = 0, pend = 0, setW = 0, dragging = false, hover = false, visible = false, running = false, last = 0;
-    let sx = 0, sy = 0, sPos = 0, lx = 0, lt = 0, armed = false, pid = null;
-    const SPEED = reduce ? 0 : 26;                         // px per second, independent of frame rate
-    const measure = () => { setW = tr.scrollWidth / 2; };
-    const stepW = () => { const c = tr.children[0]; return c ? c.getBoundingClientRect().width + 20 : 400; };
-    measure(); addEventListener('resize', measure); addEventListener('load', measure);
-    const loop = t => {
-      if (!visible) { running = false; return; }
+    /* Auto-rotation is a Web Animation on the transform, so the GPU compositor runs it:
+       it stays perfectly even even while the page is busy scrolling. Drags, flicks and the
+       arrows pause it, move the track by hand, then hand the position back to the animation. */
+    const SPEED = 26;                                      // px per second
+    let setW = 0, dur = 1, anim = null, x = 0, v = 0, pend = 0, manual = false, raf = 0, last = 0;
+    let dragging = false, hover = false, visible = false, armed = false, pid = null, sx = 0, sy = 0, sPos = 0, lx = 0, lt = 0;
+    const wrap = p => { if (!setW) return p; p %= setW; return p > 0 ? p - setW : p; };   // keep in (-setW, 0]
+    const put = p => { tr.style.transform = 'translate3d(' + p.toFixed(2) + 'px,0,0)'; };
+    const build = () => {
+      const keep = anim ? pos() : x;
+      setW = tr.scrollWidth / 2; dur = setW / SPEED * 1000;
+      if (anim) anim.cancel();
+      anim = tr.animate([{ transform: 'translate3d(0,0,0)' }, { transform: 'translate3d(' + (-setW) + 'px,0,0)' }],
+        { duration: dur, iterations: Infinity, easing: 'linear' });
+      anim.pause(); seek(keep); sync();
+    };
+    const pos = () => { if (!anim) return x; const t = (anim.currentTime || 0) % dur; return -t / dur * setW; };
+    const seek = p => { x = wrap(p); if (anim) anim.currentTime = -x / setW * dur; };
+    const sync = () => {                                   // run the compositor animation only when nothing else is driving
+      if (!anim) return;
+      const auto = !reduce && visible && !hover && !manual && !dragging;
+      if (auto && anim.playState !== 'running') anim.play();
+      else if (!auto && anim.playState === 'running') { anim.pause(); x = pos(); }
+    };
+    const glide = t => {                                   // flick momentum + arrow steps, then back to auto
       const dt = last ? Math.min(50, t - last) : 16.7, k = dt / 16.7; last = t;
       if (!dragging) {
-        if (Math.abs(pend) > 0.3) { const d = pend * (1 - Math.pow(0.9, k)); x += d; pend -= d; } else pend = 0;
-        x += v * k; v *= Math.pow(0.94, k); if (Math.abs(v) < 0.04) v = 0;
-        if (!hover && !pend && !v) x -= SPEED * dt / 1000;
+        if (Math.abs(pend) > 0.3) { const d = pend * (1 - Math.pow(0.88, k)); x += d; pend -= d; } else pend = 0;
+        x += v * k; v *= Math.pow(0.94, k); if (Math.abs(v) < 0.05) v = 0;
       }
-      if (setW) { while (x <= -setW) x += setW; while (x > 0) x -= setW; }
-      tr.style.transform = 'translate3d(' + x.toFixed(2) + 'px,0,0)';
-      requestAnimationFrame(loop);
+      seek(x);
+      if (dragging || pend || v) { raf = requestAnimationFrame(glide); return; }
+      raf = 0; manual = false; sync();
     };
-    new IntersectionObserver(es => {
-      visible = es[0].isIntersecting;
-      if (visible && !running) { running = true; last = 0; requestAnimationFrame(loop); }
-    }, { rootMargin: '120px 0px' }).observe(rc);
+    const drive = () => { manual = true; sync(); x = pos(); if (!raf) { last = 0; raf = requestAnimationFrame(glide); } };
+    const stepW = () => { const c = tr.children[0]; return c ? c.getBoundingClientRect().width + 20 : 400; };
+    if (tr.animate) {
+      build();
+      let rw = 0; addEventListener('resize', () => { clearTimeout(rw); rw = setTimeout(build, 150); });
+      addEventListener('load', build);
+      if (D.fonts) D.fonts.ready.then(build);
+    } else { put(0); }
+    new IntersectionObserver(es => { visible = es[0].isIntersecting; sync(); }, { rootMargin: '120px 0px' }).observe(rc);
     // a press only becomes a drag once it moves sideways; vertical swipes stay page scrolls
     tr.addEventListener('pointerdown', e => {
-      armed = true; pid = e.pointerId; sx = lx = e.clientX; sy = e.clientY; sPos = x; lt = performance.now();
+      armed = true; pid = e.pointerId; sx = lx = e.clientX; sy = e.clientY; lt = performance.now();
       if (e.pointerType === 'mouse') startDrag(e);
     });
     const startDrag = e => {
-      dragging = true; v = 0; pend = 0; sPos = x - (e.clientX - sx);
+      drive(); dragging = true; v = 0; pend = 0; sPos = x - (e.clientX - sx);
       try { tr.setPointerCapture(pid); } catch (_) {}
       tr.classList.add('drag');
     };
@@ -291,16 +329,21 @@
       x = sPos + (e.clientX - sx);
       const dt = Math.max(1, now - lt); v = (e.clientX - lx) / dt * 16.7; lx = e.clientX; lt = now;
     });
-    const end = () => { armed = false; if (!dragging) return; dragging = false; tr.classList.remove('drag'); v = clamp(v, -40, 40); };
+    const end = () => {
+      armed = false; if (!dragging) return; dragging = false; tr.classList.remove('drag');
+      if (performance.now() - lt > 90) v = 0;              // finger rested before lifting: no flick
+      v = clamp(v, -40, 40);
+    };
     tr.addEventListener('pointerup', end); tr.addEventListener('pointercancel', end);
     tr.addEventListener('lostpointercapture', end);
     if (matchMedia('(hover:hover)').matches) {
-      rc.addEventListener('mouseenter', () => { hover = true; });
-      rc.addEventListener('mouseleave', () => { hover = false; });
+      rc.addEventListener('mouseenter', () => { hover = true; sync(); });
+      rc.addEventListener('mouseleave', () => { hover = false; sync(); });
     }
-    $('#rcn').addEventListener('click', () => { pend -= stepW(); });
-    $('#rcp').addEventListener('click', () => { pend += stepW(); });
-    rc.addEventListener('keydown', e => { if (e.key === 'ArrowRight') pend -= stepW(); if (e.key === 'ArrowLeft') pend += stepW(); });
+    D.addEventListener('visibilitychange', sync);
+    $('#rcn').addEventListener('click', () => { drive(); pend -= stepW(); });
+    $('#rcp').addEventListener('click', () => { drive(); pend += stepW(); });
+    rc.addEventListener('keydown', e => { if (e.key === 'ArrowRight') { drive(); pend -= stepW(); } if (e.key === 'ArrowLeft') { drive(); pend += stepW(); } });
     rc.tabIndex = 0;
   }
 

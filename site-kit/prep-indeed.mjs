@@ -13,8 +13,10 @@ mkdirSync(OUT, { recursive: true }); mkdirSync(FR, { recursive: true });
 const ff = (...a) => execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...a]);
 
 // ---------- 1. hero frames ----------
-const N = 100, W = 1440, H = 810;
-const srcW = 2400, srcH = 1351;
+// Frames carry ONLY the lighting. The camera push-in is done live in the browser as a GPU transform
+// (indeed.js), and neighbouring frames are crossfaded, so the motion has no frame steps at all.
+// Old schedule: 100 steps over the scroll, lit from step 63 on, so 64 lighting frames cover it (span 99).
+const N = 64, SPAN = 99, W = 1920, H = 1080;
 const hero = `${SRC}/google-photos/j02.jpg`;
 // light level per frame: dark breathing room -> fluorescent strike -> full light
 // frames 0-41 dark (hero copy + caption 1), 42-49 strike, 50-62 warm up, 63-99 lit (caption 2)
@@ -26,20 +28,16 @@ const L = i => {
   return 1;
 };
 for (let i = 0; i < N; i++) {
-  const p = i / (N - 1);
-  const z = 1 + 0.13 * p;                                   // constant-velocity push-in
-  const cw = Math.round(srcW / z), ch = Math.round(cw * 9 / 16);
-  const cx = 1200 + 140 * p, cy = 690 - 30 * p;             // drift toward the booth + pendant
-  const x = Math.round(Math.min(srcW - cw, Math.max(0, cx - cw / 2)));
-  const y = Math.round(Math.min(srcH - ch, Math.max(0, cy - ch / 2)));
   const l = L(i), mid = Math.pow(l, 1.7), hi = Math.pow(l, .55);
   const curves = l >= .999 ? 'curves=master=0/0 0.5/0.53 1/1'
     : `curves=master=0/0 0.35/${(0.35 * mid).toFixed(4)} 0.72/${(0.72 * hi).toFixed(4)} 1/1`;
   const vig = l >= .999 ? 'vignette=PI/5' : `vignette=PI/${(3.2 + 1.8 * l).toFixed(2)}`;
-  ff('-i', hero, '-vf', `crop=${cw}:${ch}:${x}:${y},scale=${W}:${H}:flags=lanczos,${curves},${vig}`,
+  ff('-i', hero, '-vf', `scale=${W}:${H}:flags=lanczos,${curves},${vig}`,
      '-q:v', '5', `${FR}/${String(i + 1).padStart(4, '0')}.jpg`);
 }
-writeFileSync(`${FR}/manifest.json`, JSON.stringify({ count: N, w: W, h: H }));
+// camera (in frame pixels): push from zoom 1 to 1.13 while drifting toward the booth + pendant
+writeFileSync(`${FR}/manifest.json`, JSON.stringify({ count: N, span: SPAN, w: W, h: H,
+  cam: { z0: 1, z1: 1.13, x0: W / 2, x1: W / 2 + 112, y0: 552, y1: 528 } }));
 console.log(`hero: ${N} frames`);
 
 // ---------- 2. photos ----------
@@ -57,7 +55,7 @@ photo(`${G}/j05.jpg`, 'job-counter.jpg', 1500);   // LED counter, finished
 photo(`${SRC}/shop-door.jpg`, 'job-shop.jpg', 1400);
 photo(`${SRC}/switchgear-hero.png`, 'switchgear.jpg', 1600, 5);
 // social share card from the lit hero frame
-ff('-i', `${FR}/0100.jpg`, '-vf', 'crop=1440:756:0:27,scale=1200:630', '-q:v', '4', `${OUT}/og.jpg`);
+ff('-i', `${FR}/${String(N).padStart(4, '0')}.jpg`, '-vf', 'crop=1700:892:170:80,scale=1200:630', '-q:v', '4', `${OUT}/og.jpg`);
 copyFileSync(`${SRC}/logo-horizontal.svg`, `${OUT}/logo-horizontal.svg`);
 copyFileSync(`${SRC}/logomark.svg`, `${OUT}/logomark.svg`);
 console.log('photos done');
