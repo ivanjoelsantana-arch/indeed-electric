@@ -274,7 +274,6 @@ export const page = (s) => {
     </div>
     <div class="map" id="map" data-reveal>
       <iframe src="https://www.google.com/maps?q=${encodeURIComponent('Indeed Electric, ' + s.address + ', ' + s.city)}&amp;z=14&amp;output=embed" loading="lazy" referrerpolicy="no-referrer-when-downgrade" title="Map: Indeed Electric, ${esc(s.address)}, ${esc(s.city)}" tabindex="-1"></iframe>
-      <div class="map-tint" aria-hidden="true"></div>
       <div class="map-vig" aria-hidden="true"></div>
       <div class="map-pin" aria-hidden="true"></div>
       <div class="map-card" aria-hidden="true">${mark('map-mark')}<div><b>Indeed Electric</b><span>${esc(s.address)}, Winkler</span></div></div>

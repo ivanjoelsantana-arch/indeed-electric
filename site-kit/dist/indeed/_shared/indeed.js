@@ -19,6 +19,7 @@
   setTimeout(() => { pageLoaded = true; }, 4800);               // never hold the page hostage
   function revealPage() {
     D.body.classList.add('ready');
+    setTimeout(() => D.body.classList.add('settled'), 1700);   // headline has slid in: let its glow breathe
     root.classList.remove('is-loading', 'lock');
     if (lenis) lenis.start();
     if (window.ScrollTrigger) ScrollTrigger.refresh();
@@ -77,27 +78,94 @@
 
   /* ---------------- HERO: room powers on as you scroll ---------------- */
   const stage = $('#top');
-  if (stage && window.CCC) {
+  /* A lighter scrub than the kit's CCC.scrub, tuned for iPad/iPhone Safari:
+     - frames are decoded off the main thread (createImageBitmap / img.decode)
+     - the canvas is only redrawn when the frame index actually changes
+     - the loop sleeps while the hero is off screen
+     - canvas size follows the sticky pin, so Safari's collapsing toolbar doesn't reallocate it
+     - touch screens render at a capped pixel ratio */
+  if (stage) {
     const copy = $('#hcopy'), rate = $('#hrate'), hint = $('#hint'), hud = $('#top .hud'), caps = $$('#top .hcap');
-    CCC.scrub(stage, 'assets/frames', {
-      idle: true, amp: 2.2,
-      onProgress: p => {
-        const o = p < 0.08 ? 1 : clamp(1 - (p - 0.08) / 0.1, 0, 1);
-        copy.style.opacity = o;
-        copy.style.transform = 'translateY(' + (-p * 90).toFixed(1) + 'px)';
-        copy.style.pointerEvents = o < 0.4 ? 'none' : '';
-        if (rate) { rate.style.opacity = o; rate.style.pointerEvents = o < 0.4 ? 'none' : ''; }
-        if (hint) hint.style.opacity = p > 0.03 ? 0 : '';
-        if (hud) hud.style.setProperty('--hud', (1 - 0.62 * clamp((p - 0.1) / 0.3, 0, 1)).toFixed(3));
-        caps.forEach(c => c.classList.toggle('in', p >= +c.dataset.from && p <= +c.dataset.to));
-      },
-    });
+    const canvas = $('canvas', stage), ctx = canvas.getContext('2d', { alpha: false });
+    const coarse = matchMedia('(pointer: coarse)').matches;
+    const DPR = Math.min(devicePixelRatio || 1, coarse ? 1.5 : 2);
+    const AMP = reduce ? 0 : 2.2;
+    let frames = [], N = 0, iw = 1440, ih = 810, cw = 0, ch = 0, top = 0, span = 1;
+    let cur = 0, drawn = -1, lastP = -1, lastMove = 0, inView = true, running = false, last = 0;
+    const onProgress = p => {
+      const o = p < 0.08 ? 1 : clamp(1 - (p - 0.08) / 0.1, 0, 1);
+      copy.style.opacity = o;
+      copy.style.transform = 'translate3d(0,' + (-p * 90).toFixed(1) + 'px,0)';
+      copy.style.pointerEvents = o < 0.4 ? 'none' : '';
+      if (rate) { rate.style.opacity = o; rate.style.pointerEvents = o < 0.4 ? 'none' : ''; }
+      if (hint) hint.style.opacity = p > 0.03 ? 0 : '';
+      if (hud) hud.style.setProperty('--hud', (1 - 0.62 * clamp((p - 0.1) / 0.3, 0, 1)).toFixed(3));
+      caps.forEach(c => c.classList.toggle('in', p >= +c.dataset.from && p <= +c.dataset.to));
+    };
+    const measure = () => {
+      const w = canvas.clientWidth, h = canvas.clientHeight;
+      top = stage.offsetTop; span = Math.max(1, stage.offsetHeight - h);
+      if (w !== cw || h !== ch) {
+        cw = w; ch = h;
+        canvas.width = Math.round(cw * DPR); canvas.height = Math.round(ch * DPR);
+        ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.imageSmoothingQuality = 'high';
+        drawn = -1;
+      }
+    };
+    const paint = i => {
+      let f = frames[i];
+      if (!f) { for (let d = 1; d < N && !f; d++) f = frames[i - d] || frames[i + d]; }   // nearest loaded frame
+      if (!f) return false;
+      const s = Math.max(cw / iw, ch / ih), w = iw * s, h = ih * s;
+      ctx.drawImage(f, (cw - w) / 2, (ch - h) / 2, w, h);
+      return frames[i] === f;
+    };
+    const tick = t => {
+      if (!inView) { running = false; return; }
+      const dt = last ? Math.min(64, t - last) : 16.7; last = t;
+      const p = clamp((scrollY - top) / span, 0, 1);
+      if (p !== lastP) { lastP = p; lastMove = t; onProgress(p); }
+      if (N) {
+        const target = p * (N - 1);
+        const aim = (t - lastMove > 160 && AMP) ? target + AMP + Math.sin(t / 1500) * AMP : target;
+        cur += (aim - cur) * (1 - Math.pow(0.88, dt / 16.7));
+        const i = clamp(Math.round(cur), 0, N - 1);
+        if (i !== drawn && paint(i)) drawn = i;
+      }
+      requestAnimationFrame(tick);
+    };
+    const wake = () => { if (!running && inView) { running = true; last = 0; requestAnimationFrame(tick); } };
+    new IntersectionObserver(es => { inView = es[0].isIntersecting; wake(); }).observe(stage);
+    addEventListener('resize', () => { measure(); wake(); });
+    addEventListener('load', measure);
+    measure(); onProgress(0); wake();
+
+    const decode = src => fetch(src).then(r => r.blob())
+      .then(b => (window.createImageBitmap ? createImageBitmap(b) : Promise.reject()))
+      .catch(() => new Promise((res, rej) => { const im = new Image(); im.onload = () => (im.decode ? im.decode().catch(() => {}) : Promise.resolve()).then(() => res(im)); im.onerror = rej; im.src = src; }));
+    fetch('assets/frames/manifest.json').then(r => r.json()).then(m => {
+      N = m.count; iw = m.w || iw; ih = m.h || ih; frames = new Array(N);
+      const order = [0, N - 1, N >> 1, N >> 2, (3 * N) >> 2], seen = new Set(order);
+      for (let i = 0; i < N; i++) if (!seen.has(i)) order.push(i);
+      let k = 0;
+      const next = () => {                                   // 4 at a time keeps the network and decoder busy without flooding
+        if (k >= order.length) return;
+        const idx = order[k++];
+        decode('assets/frames/' + String(idx + 1).padStart(4, '0') + '.jpg')
+          .then(img => { frames[idx] = img; if (drawn < 0 || Math.abs(idx - cur) < 3) drawn = -1; })
+          .catch(() => {}).then(next);
+      };
+      for (let j = 0; j < 4; j++) next();
+    }).catch(() => {});
   }
 
   /* ---------------- headings: line-by-line reveal once fonts are in ---------------- */
   const lineIO = new IntersectionObserver(es => es.forEach(e => {
     if (!e.isIntersecting) return;
-    $$('.split-line', e.target).forEach((l, i) => setTimeout(() => l.classList.add('in'), i * 95));
+    $$('.split-line', e.target).forEach((l, i) => {
+      setTimeout(() => l.classList.add('in'), i * 95);
+      setTimeout(() => l.classList.add('done'), i * 95 + 1100);   // slid in: unclip so the accent glow isn't boxed (Safari)
+    });
     lineIO.unobserve(e.target);
   }), { rootMargin: '0px 0px -10% 0px', threshold: 0.1 });
   (D.fonts ? D.fonts.ready : Promise.resolve()).then(() => {
@@ -113,13 +181,15 @@
 
   /* ---------------- OBJECTIONS: the wire charges as you read ---------------- */
   const wl = $('#wlist'), objs = $$('.obj');
+  let wireQ = false;
+  const wireSoon = () => { if (!wireQ) { wireQ = true; requestAnimationFrame(() => { wireQ = false; wire(); }); } };
   function wire() {
     if (!wl) return;
     const r = wl.getBoundingClientRect(), mid = innerHeight * 0.55;
     wl.style.setProperty('--p', clamp((mid - r.top) / r.height, 0, 1).toFixed(4));
     objs.forEach(o => o.classList.toggle('on', o.getBoundingClientRect().top < mid));
   }
-  addEventListener('scroll', wire, { passive: true }); addEventListener('resize', wire); wire();
+  addEventListener('scroll', wireSoon, { passive: true }); addEventListener('resize', wireSoon); wire();
 
   /* ---------------- BAND parallax ---------------- */
   const band = $('#band'), bandImg = band && $('img', band);
@@ -130,7 +200,8 @@
     const p = (r.top + r.height) / (innerHeight + r.height);            // 1 -> 0 as it passes
     bandImg.style.transform = 'translate3d(0,' + ((p - 0.5) * 14).toFixed(2) + '%,0)';
   }
-  addEventListener('scroll', para, { passive: true }); para();
+  let paraQ = false;
+  addEventListener('scroll', () => { if (!paraQ) { paraQ = true; requestAnimationFrame(() => { paraQ = false; para(); }); } }, { passive: true }); para();
 
   /* ---------------- ON THE JOB: pinned horizontal pan (desktop) ---------------- */
   /* on phones the heading sits above a swipeable row of cards */
@@ -177,34 +248,50 @@
   const rc = $('#rc'), tr = $('#rct');
   if (rc && tr) {
     [...tr.children].forEach(n => { const c = n.cloneNode(true); c.setAttribute('aria-hidden', 'true'); tr.appendChild(c); });
-    let x = 0, v = 0, pend = 0, setW = 0, dragging = false, hover = false, visible = false;
-    let sx = 0, sPos = 0, lx = 0, lt = 0, moved = 0;
-    const SPEED = reduce ? 0 : 0.42;
+    let x = 0, v = 0, pend = 0, setW = 0, dragging = false, hover = false, visible = false, running = false, last = 0;
+    let sx = 0, sy = 0, sPos = 0, lx = 0, lt = 0, armed = false, pid = null;
+    const SPEED = reduce ? 0 : 26;                         // px per second, independent of frame rate
     const measure = () => { setW = tr.scrollWidth / 2; };
     const stepW = () => { const c = tr.children[0]; return c ? c.getBoundingClientRect().width + 20 : 400; };
     measure(); addEventListener('resize', measure); addEventListener('load', measure);
-    new IntersectionObserver(es => { visible = es[0].isIntersecting; }).observe(rc);
-    (function loop() {
-      if (visible && !dragging) {
-        if (Math.abs(pend) > 0.3) { const d = pend * 0.1; x += d; pend -= d; } else pend = 0;
-        x += v; v *= 0.94; if (Math.abs(v) < 0.04) v = 0;
-        if (!hover && !pend && !v) x -= SPEED;
+    const loop = t => {
+      if (!visible) { running = false; return; }
+      const dt = last ? Math.min(50, t - last) : 16.7, k = dt / 16.7; last = t;
+      if (!dragging) {
+        if (Math.abs(pend) > 0.3) { const d = pend * (1 - Math.pow(0.9, k)); x += d; pend -= d; } else pend = 0;
+        x += v * k; v *= Math.pow(0.94, k); if (Math.abs(v) < 0.04) v = 0;
+        if (!hover && !pend && !v) x -= SPEED * dt / 1000;
       }
       if (setW) { while (x <= -setW) x += setW; while (x > 0) x -= setW; }
       tr.style.transform = 'translate3d(' + x.toFixed(2) + 'px,0,0)';
       requestAnimationFrame(loop);
-    })();
+    };
+    new IntersectionObserver(es => {
+      visible = es[0].isIntersecting;
+      if (visible && !running) { running = true; last = 0; requestAnimationFrame(loop); }
+    }, { rootMargin: '120px 0px' }).observe(rc);
+    // a press only becomes a drag once it moves sideways; vertical swipes stay page scrolls
     tr.addEventListener('pointerdown', e => {
-      dragging = true; moved = 0; sx = lx = e.clientX; sPos = x; lt = performance.now(); v = 0; pend = 0;
-      tr.setPointerCapture(e.pointerId); tr.classList.add('drag');
+      armed = true; pid = e.pointerId; sx = lx = e.clientX; sy = e.clientY; sPos = x; lt = performance.now();
+      if (e.pointerType === 'mouse') startDrag(e);
     });
+    const startDrag = e => {
+      dragging = true; v = 0; pend = 0; sPos = x - (e.clientX - sx);
+      try { tr.setPointerCapture(pid); } catch (_) {}
+      tr.classList.add('drag');
+    };
     tr.addEventListener('pointermove', e => {
-      if (!dragging) return;
+      if (!dragging) {
+        if (!armed) return;
+        const dx = Math.abs(e.clientX - sx), dy = Math.abs(e.clientY - sy);
+        if (dy > 8 && dy > dx) { armed = false; return; }
+        if (dx > 8 && dx > dy) startDrag(e); else return;
+      }
       const now = performance.now();
-      x = sPos + (e.clientX - sx); moved = Math.max(moved, Math.abs(e.clientX - sx));
-      const dt = Math.max(1, now - lt); v = (e.clientX - lx) / dt * 16; lx = e.clientX; lt = now;
+      x = sPos + (e.clientX - sx);
+      const dt = Math.max(1, now - lt); v = (e.clientX - lx) / dt * 16.7; lx = e.clientX; lt = now;
     });
-    const end = () => { if (!dragging) return; dragging = false; tr.classList.remove('drag'); v = clamp(v, -40, 40); };
+    const end = () => { armed = false; if (!dragging) return; dragging = false; tr.classList.remove('drag'); v = clamp(v, -40, 40); };
     tr.addEventListener('pointerup', end); tr.addEventListener('pointercancel', end);
     tr.addEventListener('lostpointercapture', end);
     if (matchMedia('(hover:hover)').matches) {
@@ -238,7 +325,8 @@
   $$('footer .footfx').forEach(fx => {
     const a2 = D.createElement('div'); a2.className = 'aurora2'; fx.insertBefore(a2, fx.firstChild.nextSibling);
     if (reduce) return;
-    for (let i = 0; i < 38; i++) {
+    const count = matchMedia('(pointer: coarse)').matches ? 18 : 38;   // lighter on phones and tablets
+    for (let i = 0; i < count; i++) {
       const s = D.createElement('i');
       s.className = 'spark' + (i % 4 === 0 ? ' n' : '');
       s.style.left = (Math.random() * 100).toFixed(1) + '%';
