@@ -254,6 +254,34 @@ export const page = (s) => {
     </form>
   </div>
 </section>
+
+<!-- ============ FIND US (Google map, tinted to the site palette) ============ -->
+<section class="blk find" id="find">
+  <div class="wrap find-g">
+    <div class="find-l">
+      <div class="kk" data-reveal>Find us</div>
+      <h2 class="h2 sx">Right here <em>in Winkler.</em></h2>
+      <p data-reveal>Our shop is on Adora Ave in Winkler. Most days the crew is out on calls across the Pembina Valley, so ring ahead and we’ll come to you.</p>
+      <dl class="find-addr" data-reveal>
+        <div><dt>Shop</dt><dd>${esc(s.address)}<br>${esc(s.city)}</dd></div>
+        <div><dt>Phone</dt><dd><a href="tel:${s.tel}">${esc(s.phone)}</a></dd></div>
+        <div><dt>Hours</dt><dd>On call 24/7 for emergencies</dd></div>
+      </dl>
+      <div class="find-cta" data-reveal>
+        <a class="btn btn-p" href="https://www.google.com/maps/dir/?api=1&amp;destination=${encodeURIComponent('Indeed Electric, ' + s.address + ', ' + s.city)}" target="_blank" rel="noopener" data-magnetic><span>Get directions</span>${I.arrow}</a>
+        <a class="btn btn-g" href="${s.googleUrl}" target="_blank" rel="noopener"><span>View on Google</span></a>
+      </div>
+    </div>
+    <div class="map" id="map" data-reveal>
+      <iframe src="https://www.google.com/maps?q=${encodeURIComponent('Indeed Electric, ' + s.address + ', ' + s.city)}&amp;z=14&amp;output=embed" loading="lazy" referrerpolicy="no-referrer-when-downgrade" title="Map: Indeed Electric, ${esc(s.address)}, ${esc(s.city)}" tabindex="-1"></iframe>
+      <div class="map-tint" aria-hidden="true"></div>
+      <div class="map-vig" aria-hidden="true"></div>
+      <div class="map-pin" aria-hidden="true"></div>
+      <div class="map-card" aria-hidden="true">${mark('map-mark')}<div><b>Indeed Electric</b><span>${esc(s.address)}, Winkler</span></div></div>
+      <button class="map-shield" type="button" aria-label="Explore the map"><span>Click to explore map</span></button>
+    </div>
+  </div>
+</section>
 </main>
 
 <!-- ============ FOOTER (engine adds the aurora + particles; indeed.js adds a second aurora and sparks) ============ -->
@@ -267,7 +295,7 @@ export const page = (s) => {
       <div class="ft-brand">${mark('ft-mark')}<p>Residential, commercial and agricultural electricians. Powering the Pembina Valley from Winkler, Manitoba.</p><a class="ft-rate" href="${s.googleUrl}" target="_blank" rel="noopener">${G}<b>${s.rating.score}</b>${stars()}<span>${s.rating.count} reviews</span></a></div>
       <div><h4>Contact</h4><a href="tel:${s.tel}">${esc(s.phone)}</a><span>${esc(s.address)}</span><span>${esc(s.city)}</span><span class="ft-live"><i class="live"></i>On call 24/7</span></div>
       <div><h4>Service area</h4>${s.towns.filter(t => t !== 'Pembina Valley').map(t => `<span>${esc(t)}</span>`).join('')}<span>and the Pembina Valley</span></div>
-      <div><h4>Explore</h4><a href="#worries">Your worries, answered</a><a href="#services">Services</a><a href="#work">On the job</a><a href="#reviews">Reviews</a><a href="#quote">Free quote</a></div>
+      <div><h4>Explore</h4><a href="#worries">Your worries, answered</a><a href="#services">Services</a><a href="#work">On the job</a><a href="#reviews">Reviews</a><a href="#quote">Free quote</a><a href="#find">Find us</a></div>
     </div>
     <div class="ft-word" aria-hidden="true">${logo('ft-logo', '')}</div>
     <div class="ft-bot"><span>© ${new Date().getFullYear()} Indeed Electric. All rights reserved.</span><span>Winkler, Manitoba</span><a href="#top" class="totop">Back to top ${I.up}</a></div>

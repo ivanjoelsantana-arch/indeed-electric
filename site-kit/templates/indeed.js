@@ -154,6 +154,15 @@
     addEventListener('load', () => ScrollTrigger.refresh());
   }
 
+  /* ---------------- FIND US: map stays scroll-safe until clicked ---------------- */
+  const map = $('#map');
+  if (map) {
+    const shield = $('.map-shield', map);
+    if (matchMedia('(hover: none)').matches) $('span', shield).textContent = 'Tap to explore map';
+    shield.addEventListener('click', () => { map.classList.add('live'); $('iframe', map).removeAttribute('tabindex'); });
+    map.addEventListener('mouseleave', () => map.classList.remove('live'));
+  }
+
   /* ---------------- SERVICES: a click pre-fills the quote form ---------------- */
   const form = $('#qf');
   D.addEventListener('click', e => {
