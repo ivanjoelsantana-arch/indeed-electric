@@ -60,6 +60,7 @@ export default {
   worries: [
     {
       q: 'Will you actually call me back, or am I going to have to chase you?',
+      short: 'Calls you back',
       promise: 'We answer. Or we call you back the same day.',
       p: 'No phone tag. No “someone will get back to you.” Call during the day and you get a straight answer. Call at 2 a.m. with a dead panel and you still get one, because we’re on call 24/7. Breakers don’t trip on a schedule, so we don’t keep one.',
       proof: 'Response time reported on Google: <b>0 to 1 hour</b>',
@@ -70,6 +71,7 @@ export default {
     },
     {
       q: 'Are you actually going to show up, or did I take the morning off for nothing?',
+      short: 'Shows up on time',
       promise: 'We give you a time. We’re in your driveway at that time.',
       p: 'Your morning off is worth something. You get a real arrival window, a heads-up if anything changes, and a truck stocked well enough to finish in one visit, not three. If we say Tuesday at nine, it’s Tuesday at nine.',
       reviews: [
@@ -79,6 +81,7 @@ export default {
     },
     {
       q: 'Will you explain what’s wrong, or just bury me in jargon?',
+      short: 'Explains it plainly',
       promise: 'Plain English. Before we touch a wire.',
       p: 'We show you what we found, explain what it means for your home in words you’d use at the kitchen table, and lay out your options, cheapest first. You’ll know exactly what you’re paying for and why. No upsell dressed up as a code requirement.',
       reviews: [
@@ -88,6 +91,7 @@ export default {
     },
     {
       q: 'Are you going to throw out a crazy-high quote and see if it sticks?',
+      short: 'Prices it fairly',
       promise: 'One honest price. In writing. Before work starts.',
       p: 'No “we’ll see once we open it up.” No mystery line items on the invoice. You get a clear written quote, and if something unexpected turns up behind the drywall, you hear about it and approve it before a single extra dollar is spent.',
       proof: '<b>5 of 5</b> Google reviewers who rated our price chose “Great” or “Reasonable”',
@@ -98,6 +102,7 @@ export default {
     },
     {
       q: 'Am I going to be cleaning up dust and wire scraps after you leave?',
+      short: 'Leaves it clean',
       promise: 'We leave it cleaner than we found it.',
       p: 'Drop sheets go down before the tools come out. Offcuts, wire clippings, boxes and drywall dust leave in our truck, not your garbage can. Then we walk the job with you before we pack up, so the only sign we were there is the thing that finally works.',
       reviews: [
@@ -107,6 +112,7 @@ export default {
     },
     {
       q: 'It’s only a small job. Will you even bother quoting it?',
+      short: 'Quotes small jobs',
       promise: 'One outlet. One light. One breaker. We’ll come.',
       p: 'Some of our favourite calls are the small ones: a yard light, a hot tub hookup, a breaker that keeps tripping. No “we’re booked till spring,” no inflated minimum to make it worth our while. If it matters to you, it’s worth the drive.',
       proof: 'Job size reported on Google: <b>CA$1 to 500</b>',

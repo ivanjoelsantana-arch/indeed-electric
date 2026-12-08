@@ -347,6 +347,10 @@
     rc.tabIndex = 0;
   }
 
+  /* ---------------- SIX-WORRY INDEX: charge the wire once it's on screen ---------------- */
+  const wx = $('#wx');
+  if (wx) new IntersectionObserver((es, o) => { if (es[0].isIntersecting) { wx.classList.add('on'); o.disconnect(); } }, { threshold: 0.5 }).observe(wx);
+
   /* ---------------- TOWN TICKER ----------------
      One long strip (thousands of px wide) is more than Safari will keep painted while it moves,
      which showed as cut-off words and blank gaps on iPad. Instead each town+mark is its own small

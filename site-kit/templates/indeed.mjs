@@ -160,6 +160,12 @@ export const page = (s) => {
     <div><div class="kk" data-reveal>${s.pain.k}</div><h2 class="h2 sx">${s.pain.h}</h2></div>
     <div class="pain-p">${s.pain.p.map(p => `<p data-reveal>${p}</p>`).join('')}</div>
   </div>
+  <div class="wrap wx" id="wx" role="navigation" aria-label="The six worries">
+    <div class="wx-k">The six we hear most</div>
+    <ol class="wx-l">
+      ${s.worries.map((w, i) => `<li style="--i:${i}"><a href="#worry-${i + 1}"><i aria-hidden="true"></i><span class="wx-n">${pad(i + 1)}</span><span class="wx-t">${esc(w.short)}</span></a></li>`).join('\n      ')}
+    </ol>
+  </div>
 </section>
 
 <!-- ============ OBJECTIONS (the centrepiece) ============ -->
