@@ -347,6 +347,46 @@
     rc.tabIndex = 0;
   }
 
+  /* ---------------- TOWN TICKER ----------------
+     One long strip (thousands of px wide) is more than Safari will keep painted while it moves,
+     which showed as cut-off words and blank gaps on iPad. Instead each town+mark is its own small
+     element on a shared loop of length L, each running the same compositor animation with its own
+     phase. Every item wraps off-screen, so the band is seamless at any width. */
+  const tk = $('.ticker'), tt = tk && $('.tk-track', tk);
+  if (tt && !reduce && tt.animate) {
+    const SPEED = 46;                                      // px per second
+    const kids = [...tt.children], per = kids.length / 4, base = [];
+    for (let i = 0; i + 1 < per; i += 2) {
+      const d = D.createElement('div'); d.className = 'tk-item';
+      d.append(kids[i].cloneNode(true), kids[i + 1].cloneNode(true)); base.push(d);
+    }
+    let anims = [], lastW = -1, seen = false;
+    const lay = () => {
+      const vw = tk.clientWidth; if (!vw || vw === lastW) return; lastW = vw;
+      anims.forEach(a => a.cancel()); anims = [];
+      tt.textContent = ''; tt.classList.add('js');
+      base.forEach(d => tt.appendChild(d));
+      let ws = base.map(d => d.offsetWidth), wmax = Math.max(...ws), one = ws.reduce((a, b) => a + b, 0);
+      for (let k = 1; one * k < vw + wmax; k++)               // enough copies to cover the screen
+        base.forEach(d => { const c = d.cloneNode(true); c.setAttribute('aria-hidden', 'true'); tt.appendChild(c); });
+      const els = [...tt.children]; ws = els.map(e => e.offsetWidth);
+      const L = ws.reduce((a, b) => a + b, 0), dur = L / SPEED * 1000, start = L - wmax;
+      tt.style.height = Math.max(...els.map(e => e.offsetHeight)) + 'px';
+      let off = 0;
+      els.forEach((e, i) => {
+        const el = (((start - off) % L) + L) % L;           // how far into the loop this item already is
+        anims.push(e.animate([{ transform: 'translate3d(' + start + 'px,0,0)' }, { transform: 'translate3d(' + (-wmax) + 'px,0,0)' }],
+          { duration: dur, iterations: Infinity, easing: 'linear', delay: -el / SPEED * 1000 }));
+        off += ws[i];
+      });
+      if (!seen) anims.forEach(a => a.pause());
+    };
+    new IntersectionObserver(es => { seen = es[0].isIntersecting; anims.forEach(a => seen ? a.play() : a.pause()); }, { rootMargin: '100px 0px' }).observe(tk);
+    (D.fonts ? D.fonts.ready : Promise.resolve()).then(() => { lastW = -1; lay(); });
+    let rt = 0; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(lay, 150); });
+    lay();
+  }
+
   /* ---------------- QUOTE FORM (front-end only: wire to Formspree / Netlify / CRM before launch) ---------------- */
   if (form) {
     form.addEventListener('submit', e => {
