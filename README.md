@@ -2,6 +2,7 @@
 
 Marketing site for Indeed Electric (Winkler, Manitoba).
 
+- Live site: https://indeed-electric.vercel.app (Vercel project `indeed-electric`, connected to this repo: every push to `main` redeploys).
 - Built site: `site-kit/dist/indeed/` (static HTML, served as-is by Vercel via `vercel.json`).
 - Copy and settings: `site-kit/site.config.mjs` (hero, the six worries with their Google review answers, services, reviews carousel, quote form).
 - Page template: `site-kit/templates/indeed.mjs`, `indeed.css`, `indeed.js` (loader, hero "lights on" scrub, worries wire, pinned job pan, reviews carousel).
