@@ -183,7 +183,7 @@ nav.solid{background:color-mix(in oklab,var(--bg) 84%,transparent);backdrop-filt
 /* ======================================================================
    HERO (scroll-scrub: the room powers on)
    ====================================================================== */
-.stage{height:400vh}
+.stage{height:350vh}
 .stage canvas{background:var(--bg)}
 .stage .pin::after{content:"";position:absolute;left:0;right:0;bottom:0;height:20vh;z-index:6;pointer-events:none;background:linear-gradient(to bottom,transparent,var(--bg))}
 .hud{position:absolute;inset:0;z-index:5;pointer-events:none}
@@ -538,7 +538,7 @@ footer{padding:clamp(90px,14vh,170px) 0 28px;border-top:1px solid var(--hair);ba
 @media (max-width:820px){
   .find-addr div{grid-template-columns:92px 1fr}
   .ncall{display:none}
-  .stage{height:340vh}
+  .stage{height:300vh}
   .h-copy{bottom:clamp(84px,12vh,120px)}
   .h-rate{display:none}
   .hcap{left:var(--gut);right:var(--gut);top:auto;bottom:22vh;text-align:left;transform:translateY(16px)}
